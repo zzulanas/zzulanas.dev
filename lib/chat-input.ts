@@ -17,7 +17,14 @@ export async function readChatInput(req: Request): Promise<ChatInput> {
     return { ok: false, status: 415, message: "send application/json" };
   }
 
-  const text = await readCapped(req);
+  let text: string | null;
+  try {
+    text = await readCapped(req);
+  } catch {
+    // The visitor hung up while sending, so there is nothing to log or answer.
+    return { ok: false, status: 400, message: "bad request" };
+  }
+
   if (text === null) {
     return { ok: false, status: 413, message: "that is too long to send" };
   }

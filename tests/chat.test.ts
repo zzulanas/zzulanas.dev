@@ -99,6 +99,21 @@ test("answers at once when the provider says to wait", async () => {
   assert.equal(sent.length, 1);
 });
 
+test("treats an upload that breaks off as a bad request", async () => {
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"messages":'));
+    },
+    pull(controller) {
+      controller.error(new Error("aborted"));
+    },
+  });
+  const upload = { body, duplex: "half" } as RequestInit;
+
+  assert.equal((await POST(ask(null, upload))).status, 400);
+  assert.equal(sent.length, 0);
+});
+
 test("stops the model when the visitor leaves", async () => {
   replyWith((init) => neverEnding("first", init));
 
