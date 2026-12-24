@@ -8,7 +8,7 @@ export const maxDuration = 30;
 
 const MODEL = "claude-sonnet-5";
 const MAX_TOKENS = 600;
-const UPSTREAM_TIMEOUT_MS = 12_000; // two tries fit inside maxDuration
+const UPSTREAM_TIMEOUT_MS = 12_000; // leaves time to report it inside maxDuration
 const MINUTE_MS = 60 * 1000;
 
 // Best-effort limits; see lib/rate-limit.ts for what they do not cover.
@@ -32,7 +32,8 @@ let client: Anthropic | undefined;
 function getClient() {
   client ??= new Anthropic({
     apiKey: process.env.ANTHROPIC_API_KEY,
-    maxRetries: 1,
+    // The SDK waits as long as retry-after says, which can outlast maxDuration.
+    maxRetries: 0,
     timeout: UPSTREAM_TIMEOUT_MS,
   });
 

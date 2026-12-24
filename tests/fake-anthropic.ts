@@ -47,10 +47,10 @@ export function streamed(text: string) {
   });
 }
 
-export function failed(status: number, message: string) {
+export function failed(status: number, message: string, headers = {}) {
   return Response.json(
     { type: "error", error: { type: "invalid_request_error", message } },
-    { status }
+    { status, headers }
   );
 }
 

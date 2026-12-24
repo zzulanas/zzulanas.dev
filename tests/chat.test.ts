@@ -92,6 +92,13 @@ test("keeps provider errors out of the reply", async () => {
   assert.doesNotMatch(cut, /org-1234|usage limit/);
 });
 
+test("answers at once when the provider says to wait", async () => {
+  replyWith(() => failed(429, SECRET, { "Retry-After": "1" }));
+
+  assert.equal((await POST(ask(QUESTION))).status, 502);
+  assert.equal(sent.length, 1);
+});
+
 test("stops the model when the visitor leaves", async () => {
   replyWith((init) => neverEnding("first", init));
 
