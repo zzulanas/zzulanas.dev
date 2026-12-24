@@ -51,6 +51,8 @@ export function getPost(slug: string) {
   // Slugs come from the URL. Only open names listed in the posts folder, so
   // "../README" is not a post.
   const file = `${slug}.md`;
+  // Vercel leaves the folder out of the image function while it has no posts.
+  if (!fs.existsSync(POSTS_DIR)) return null;
   if (!fs.readdirSync(POSTS_DIR).includes(file)) return null;
   const { data, content } = matter(
     fs.readFileSync(path.join(POSTS_DIR, file), "utf8")
