@@ -17,17 +17,10 @@ let uid = 0;
 const nextId = () => ++uid;
 
 const PROMPT = "visitor@zzulanas:~$";
-// The server reads no more than this. Sending more only risks its size limit.
-const MAX_SENT_TURNS = 12;
-const MAX_SENT_CHARS = 1500;
 
 const BOOT: Line[] = [
   { id: nextId(), kind: "sys", text: "zzulanas.dev terminal — v1.0" },
-  {
-    id: nextId(),
-    kind: "sys",
-    text: "type 'help' for commands · 'ask <question>' to talk to the assistant",
-  },
+  { id: nextId(), kind: "sys", text: "type 'help' for commands" },
   { id: nextId(), kind: "out", text: "" },
 ];
 
@@ -42,7 +35,6 @@ const HELP = [
   "  cat <name>        print a project, e.g. cat splat3d",
   "  socials           links to find him",
   "  open <section>    open a window: writing | projects | about",
-  "  ask <question>    ask the AI assistant about zach",
   "  clear             clear the screen",
 ];
 
@@ -53,13 +45,10 @@ function slug(s: string) {
 export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
   const [lines, setLines] = useState<Line[]>(BOOT);
   const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
   const history = useRef<string[]>([]);
   const histIdx = useRef<number>(-1);
-  const chat = useRef<{ role: "user" | "assistant"; content: string }[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const pending = useRef<AbortController | null>(null);
 
   const push = useCallback((line: Omit<Line, "id">) => {
     setLines((prev) => [...prev, { id: nextId(), ...line }]);
@@ -79,71 +68,6 @@ export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
   useEffect(() => {
     const t = setTimeout(() => inputRef.current?.focus(), 60);
     return () => clearTimeout(t);
-  }, []);
-
-  // Closing the terminal stops an answer that is still being written.
-  useEffect(() => () => pending.current?.abort(), []);
-
-  const runAsk = useCallback(async (question: string) => {
-    setBusy(true);
-    chat.current.push({
-      role: "user",
-      content: question.slice(0, MAX_SENT_CHARS),
-    });
-    const outId = nextId();
-    setLines((prev) => [...prev, { id: outId, kind: "out", text: "" }]);
-
-    const appendToOut = (chunk: string) =>
-      setLines((prev) =>
-        prev.map((l) => (l.id === outId ? { ...l, text: l.text + chunk } : l))
-      );
-
-    pending.current = new AbortController();
-
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: chat.current.slice(-MAX_SENT_TURNS),
-        }),
-        signal: pending.current.signal,
-      });
-      if (!res.ok || !res.body) {
-        const msg = await res.text().catch(() => "request failed");
-        setLines((prev) =>
-          prev.map((l) => (l.id === outId ? { ...l, kind: "err", text: msg } : l))
-        );
-        chat.current.pop();
-        return;
-      }
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let full = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const chunk = dec.decode(value, { stream: true });
-        full += chunk;
-        appendToOut(chunk);
-      }
-      chat.current.push({
-        role: "assistant",
-        content: full.slice(0, MAX_SENT_CHARS),
-      });
-    } catch {
-      setLines((prev) =>
-        prev.map((l) =>
-          l.id === outId
-            ? { ...l, kind: "err", text: "network error reaching the assistant." }
-            : l
-        )
-      );
-      chat.current.pop();
-    } finally {
-      setBusy(false);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
   }, []);
 
   const handle = useCallback(
@@ -247,15 +171,6 @@ export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
           }
           return;
         }
-        case "ask":
-        case "chat": {
-          if (!arg) {
-            push({ kind: "err", text: "usage: ask <question>" });
-            return;
-          }
-          void runAsk(arg);
-          return;
-        }
         case "sudo":
           push({ kind: "out", text: "nice try." });
           return;
@@ -266,12 +181,11 @@ export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
           push({ kind: "err", text: `command not found: ${c} — type 'help'` });
       }
     },
-    [push, pushMany, onOpen, runAsk]
+    [push, pushMany, onOpen]
   );
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
-      if (busy) return;
       const v = input;
       setInput("");
       handle(v);
@@ -343,15 +257,13 @@ export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
-            disabled={busy}
             autoFocus
             spellCheck={false}
             autoComplete="off"
             autoCapitalize="off"
             aria-label="terminal input"
-            className="min-w-0 flex-1 bg-transparent text-fg caret-accent outline-none disabled:opacity-50"
+            className="min-w-0 flex-1 bg-transparent text-fg caret-accent outline-none"
           />
-          {busy && <span className="animate-pulse text-muted">…thinking</span>}
         </div>
       </div>
     </div>

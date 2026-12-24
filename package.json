@@ -13,7 +13,6 @@
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/alias.mjs --test --test-concurrency=3 'tests/*.test.ts'"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.110.0",
     "@paper-design/shaders-react": "^0.0.76",
     "gray-matter": "^4.0.3",
     "lucide-react": "^0.525.0",

@@ -344,7 +344,7 @@ export function Desktop({
           <span className="text-accent">&gt;_</span>
           <span>{open === "terminal" ? "close" : "terminal"}</span>
           <span className="ml-0.5 hidden opacity-0 transition-opacity group-hover:opacity-100 sm:inline">
-            {open === "terminal" ? "esc" : "ask me anything"}
+            {open === "terminal" ? "esc" : "type help"}
           </span>
           <kbd className="ml-1 rounded border border-line px-1 pb-px font-mono text-[0.6rem] leading-none text-muted/60">
             /
