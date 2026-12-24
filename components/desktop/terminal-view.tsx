@@ -17,6 +17,7 @@ let uid = 0;
 const nextId = () => ++uid;
 
 const PROMPT = "visitor@zzulanas:~$";
+const MAX_SENT_TURNS = 12; // the server reads no more than this
 
 const BOOT: Line[] = [
   { id: nextId(), kind: "sys", text: "zzulanas.dev terminal — v1.0" },
@@ -56,6 +57,7 @@ export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
   const chat = useRef<{ role: "user" | "assistant"; content: string }[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const pending = useRef<AbortController | null>(null);
 
   const push = useCallback((line: Omit<Line, "id">) => {
     setLines((prev) => [...prev, { id: nextId(), ...line }]);
@@ -77,6 +79,9 @@ export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
     return () => clearTimeout(t);
   }, []);
 
+  // Closing the terminal stops an answer that is still being written.
+  useEffect(() => () => pending.current?.abort(), []);
+
   const runAsk = useCallback(async (question: string) => {
     setBusy(true);
     chat.current.push({ role: "user", content: question });
@@ -88,11 +93,16 @@ export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
         prev.map((l) => (l.id === outId ? { ...l, text: l.text + chunk } : l))
       );
 
+    pending.current = new AbortController();
+
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: chat.current }),
+        body: JSON.stringify({
+          messages: chat.current.slice(-MAX_SENT_TURNS),
+        }),
+        signal: pending.current.signal,
       });
       if (!res.ok || !res.body) {
         const msg = await res.text().catch(() => "request failed");

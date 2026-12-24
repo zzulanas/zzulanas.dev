@@ -1,22 +1,42 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { readChatInput } from "@/lib/chat-input";
 import { PROJECTS, EXPERIENCE, EDUCATION, BIO, SOCIAL_LINKS } from "@/lib/data";
+import { createRateLimiter } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
 const MODEL = "claude-sonnet-5";
 const MAX_TOKENS = 600;
-const MAX_TURNS = 12; // client history cap we honor
-const MAX_CHARS = 1500; // per-message input cap
+const UPSTREAM_TIMEOUT_MS = 12_000; // two tries fit inside maxDuration
+const MINUTE_MS = 60 * 1000;
 
-// ---- lightweight in-memory rate limit (best-effort; per warm instance) ----
-const HITS = new Map<string, number[]>();
-function rateLimited(ip: string, limit = 20, windowMs = 10 * 60 * 1000) {
-  const now = Date.now();
-  const recent = (HITS.get(ip) ?? []).filter((t) => now - t < windowMs);
-  recent.push(now);
-  HITS.set(ip, recent);
-  return recent.length > limit;
+// Best-effort limits; see lib/rate-limit.ts for what they do not cover.
+const takeVisitorSlot = createRateLimiter({
+  limit: 20,
+  windowMs: 10 * MINUTE_MS,
+  maxKeys: 5000,
+});
+
+// Model calls from everyone together, per instance.
+const ALL_VISITORS = "all";
+const takeTotalSlot = createRateLimiter({
+  limit: 200,
+  windowMs: 60 * MINUTE_MS,
+  maxKeys: 1,
+});
+
+// Built on first use and shared, so requests reuse its connections.
+let client: Anthropic | undefined;
+
+function getClient() {
+  client ??= new Anthropic({
+    apiKey: process.env.ANTHROPIC_API_KEY,
+    maxRetries: 1,
+    timeout: UPSTREAM_TIMEOUT_MS,
+  });
+
+  return client;
 }
 
 function buildSystem() {
@@ -57,7 +77,40 @@ ${projects}
 ELSEWHERE: ${socials}`;
 }
 
-type Msg = { role: "user" | "assistant"; content: string };
+// Provider errors can name the organization, its limits or the model, so they go
+// to the server log and the visitor gets a fixed message.
+function logFailure(err: unknown) {
+  if (err instanceof Anthropic.APIError) {
+    console.error("chat: model call failed", err.status, err.requestID, err.message);
+    return;
+  }
+
+  console.error("chat: model call failed", err);
+}
+
+async function* replyText(events: AsyncIterable<Anthropic.MessageStreamEvent>) {
+  const encoder = new TextEncoder();
+
+  try {
+    for await (const event of events) {
+      if (
+        event.type === "content_block_delta" &&
+        event.delta.type === "text_delta"
+      ) {
+        yield encoder.encode(event.delta.text);
+      }
+    }
+  } catch (err) {
+    logFailure(err);
+    yield encoder.encode("\n[error] lost the connection to the assistant.");
+  }
+}
+
+function tooManyRequests() {
+  return new Response("rate limit reached — give it a minute and try again.", {
+    status: 429,
+  });
+}
 
 export async function POST(req: Request) {
   if (!process.env.ANTHROPIC_API_KEY) {
@@ -71,62 +124,53 @@ export async function POST(req: Request) {
     req.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
     req.headers.get("x-real-ip") ||
     "anon";
-  if (rateLimited(ip)) {
-    return new Response("rate limit reached — give it a minute and try again.", {
-      status: 429,
+  if (!takeVisitorSlot(ip)) {
+    return tooManyRequests();
+  }
+
+  const input = await readChatInput(req);
+  if (!input.ok) {
+    return new Response(input.message, { status: input.status });
+  }
+
+  if (!takeTotalSlot(ALL_VISITORS)) {
+    return tooManyRequests();
+  }
+
+  let events;
+  try {
+    events = await getClient().messages.create(
+      {
+        model: MODEL,
+        max_tokens: MAX_TOKENS,
+        system: buildSystem(),
+        messages: [{ role: "user", content: input.prompt }],
+        stream: true,
+      },
+      { signal: req.signal }
+    );
+  } catch (err) {
+    logFailure(err);
+    return new Response("the assistant is unavailable right now, try again later.", {
+      status: 502,
     });
   }
 
-  let body: { messages?: Msg[] };
-  try {
-    body = await req.json();
-  } catch {
-    return new Response("bad request", { status: 400 });
-  }
-
-  const messages = (body.messages ?? [])
-    .filter(
-      (m) =>
-        m &&
-        (m.role === "user" || m.role === "assistant") &&
-        typeof m.content === "string" &&
-        m.content.trim().length > 0
-    )
-    .slice(-MAX_TURNS)
-    .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_CHARS) }));
-
-  if (messages.length === 0) {
-    return new Response("nothing to ask", { status: 400 });
-  }
-
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-  const encoder = new TextEncoder();
+  const { controller: upstream } = events;
+  const chunks = replyText(events);
   const stream = new ReadableStream({
-    async start(controller) {
-      try {
-        const s = await anthropic.messages.create({
-          model: MODEL,
-          max_tokens: MAX_TOKENS,
-          system: buildSystem(),
-          messages,
-          stream: true,
-        });
-        for await (const event of s) {
-          if (
-            event.type === "content_block_delta" &&
-            event.delta.type === "text_delta"
-          ) {
-            controller.enqueue(encoder.encode(event.delta.text));
-          }
-        }
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : "unknown error talking to the model";
-        controller.enqueue(encoder.encode(`\n[error] ${msg}`));
-      } finally {
+    async pull(controller) {
+      const { done, value } = await chunks.next();
+      if (done) {
         controller.close();
+        return;
       }
+
+      controller.enqueue(value);
+    },
+    // The visitor left: stop paying for text nobody will read.
+    cancel() {
+      upstream.abort();
     },
   });
 
