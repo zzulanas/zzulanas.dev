@@ -17,7 +17,9 @@ let uid = 0;
 const nextId = () => ++uid;
 
 const PROMPT = "visitor@zzulanas:~$";
-const MAX_SENT_TURNS = 12; // the server reads no more than this
+// The server reads no more than this. Sending more only risks its size limit.
+const MAX_SENT_TURNS = 12;
+const MAX_SENT_CHARS = 1500;
 
 const BOOT: Line[] = [
   { id: nextId(), kind: "sys", text: "zzulanas.dev terminal — v1.0" },
@@ -84,7 +86,10 @@ export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
 
   const runAsk = useCallback(async (question: string) => {
     setBusy(true);
-    chat.current.push({ role: "user", content: question });
+    chat.current.push({
+      role: "user",
+      content: question.slice(0, MAX_SENT_CHARS),
+    });
     const outId = nextId();
     setLines((prev) => [...prev, { id: outId, kind: "out", text: "" }]);
 
@@ -122,7 +127,10 @@ export function TerminalView({ onOpen }: { onOpen?: (kind: WinKind) => void }) {
         full += chunk;
         appendToOut(chunk);
       }
-      chat.current.push({ role: "assistant", content: full });
+      chat.current.push({
+        role: "assistant",
+        content: full.slice(0, MAX_SENT_CHARS),
+      });
     } catch {
       setLines((prev) =>
         prev.map((l) =>
