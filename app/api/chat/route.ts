@@ -21,8 +21,8 @@ const takeVisitorSlot = createRateLimiter({
 // Model calls from everyone together, per instance.
 const ALL_VISITORS = "all";
 const takeTotalSlot = createRateLimiter({
-  limit: 200,
-  windowMs: 60 * MINUTE_MS,
+  limit: 35,
+  windowMs: 10 * MINUTE_MS,
   maxKeys: 1,
 });
 
@@ -107,10 +107,8 @@ async function* replyText(events: AsyncIterable<Anthropic.MessageStreamEvent>) {
   }
 }
 
-function tooManyRequests() {
-  return new Response("rate limit reached — give it a minute and try again.", {
-    status: 429,
-  });
+function tooManyRequests(message: string) {
+  return new Response(message, { status: 429 });
 }
 
 export async function POST(req: Request) {
@@ -126,7 +124,7 @@ export async function POST(req: Request) {
     req.headers.get("x-real-ip") ||
     "anon";
   if (!takeVisitorSlot(ip)) {
-    return tooManyRequests();
+    return tooManyRequests("rate limit reached — give it a minute and try again.");
   }
 
   const input = await readChatInput(req);
@@ -135,7 +133,7 @@ export async function POST(req: Request) {
   }
 
   if (!takeTotalSlot(ALL_VISITORS)) {
-    return tooManyRequests();
+    return tooManyRequests("the assistant is busy, try again in ten minutes.");
   }
 
   let events;
