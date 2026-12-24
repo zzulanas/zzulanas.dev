@@ -25,6 +25,12 @@ test("streams the model's text to the visitor", async () => {
   assert.deepEqual(sent[0].body.messages, QUESTION);
 });
 
+test("keeps the whole token limit for the answer", async () => {
+  await POST(ask(QUESTION));
+
+  assert.deepEqual(sent[0].body.thinking, { type: "disabled" });
+});
+
 test("rejects messages that are not a list", async () => {
   for (const messages of ["hi", { length: 1 }, 7, null, [null], [[]]]) {
     const res = await POST(ask(messages));

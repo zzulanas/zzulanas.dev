@@ -142,6 +142,9 @@ export async function POST(req: Request) {
       {
         model: MODEL,
         max_tokens: MAX_TOKENS,
+        // Sonnet 5 thinks by default, and that counts toward max_tokens. Later
+        // Sonnets refuse this setting, so drop it when changing MODEL.
+        thinking: { type: "disabled" },
         system: buildSystem(),
         messages: [{ role: "user", content: input.prompt }],
         stream: true,

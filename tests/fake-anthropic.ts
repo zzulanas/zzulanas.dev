@@ -5,6 +5,7 @@ type Reply = (init: RequestInit) => Response | Promise<Response>;
 
 export type SentBody = {
   system: string;
+  thinking?: { type: string };
   messages: { role: string; content: string }[];
 };
 
