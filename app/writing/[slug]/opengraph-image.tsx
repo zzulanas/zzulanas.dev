@@ -21,7 +21,8 @@ export default async function Image({
   const post = getPost(slug);
   if (!post) notFound();
 
-  const { title, tags } = post.meta;
+  const { tags } = post.meta;
+  const title = post.meta.title ?? "writing"; // a post may lack one
   const date = formatDate(post.meta.date);
 
   const outfit = await loadGoogleFont("Outfit", title, 300);
