@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { notFound } from "next/navigation";
 import { getPost, getAllPosts, formatDate } from "@/lib/posts";
 import { loadGoogleFont } from "@/lib/og-font";
 
@@ -16,10 +17,12 @@ export default async function Image({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  // Without this, every made-up slug renders a new image on demand.
   const post = getPost(slug);
-  const title = post?.meta.title ?? "writing";
-  const date = post ? formatDate(post.meta.date) : "";
-  const tags = post?.meta.tags ?? [];
+  if (!post) notFound();
+
+  const { title, tags } = post.meta;
+  const date = formatDate(post.meta.date);
 
   const outfit = await loadGoogleFont("Outfit", title, 300);
 

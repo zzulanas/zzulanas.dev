@@ -48,9 +48,13 @@ export function getAllPosts(): PostMeta[] {
 }
 
 export function getPost(slug: string) {
-  const fullPath = path.join(POSTS_DIR, `${slug}.md`);
-  if (!fs.existsSync(fullPath)) return null;
-  const { data, content } = matter(fs.readFileSync(fullPath, "utf8"));
+  // Slugs come from the URL. Only open names listed in the posts folder, so
+  // "../README" is not a post.
+  const file = `${slug}.md`;
+  if (!fs.readdirSync(POSTS_DIR).includes(file)) return null;
+  const { data, content } = matter(
+    fs.readFileSync(path.join(POSTS_DIR, file), "utf8")
+  );
   return {
     meta: {
       slug,
